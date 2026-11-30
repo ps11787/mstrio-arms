@@ -1,10 +1,11 @@
 """Create a migration package with optional validation.
 
 Activities:
-1. Connect to Strategy and read the ARMS request.
-2. Connect to the source project and collect shortcut targets and dependencies.
-3. Create a migration package and record its objects and status in ARMS.
-4. Optionally validate against the target project and retry with missing objects.
+1. Retrieve the requested migration details from the ARMS request report.
+2. Resolve source-project shortcuts and collect their eligible dependencies.
+3. Create a migration package, replacing any existing package for the request.
+4. Record the package objects, ID, creation comment, and request status in ARMS.
+5. Optionally validate against the target project, add missing objects, and retry.
 
 Author: Piotr Sokulski psokulski@strategy.com
 File created: 2026-11-09
