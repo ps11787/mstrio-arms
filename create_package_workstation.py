@@ -535,18 +535,31 @@ def _delete_existing_migration_if_present(connection, migration_guid, *, force=T
     return current_migration
 
 
-def main() -> int:
+def main(request_id) -> int:
+    request_id_text = str(request_id).strip()
+    if not re.fullmatch(r"[0-9]+", request_id_text):
+        raise ValueError("The Workstation request_id variable must be an integer request ID.")
+    request_id = int(request_id_text)
+
     print("Connecting to Strategy...")
     myConn = Connection(BASE_URL, LOGIN, PASSWORD, project_id=PROJECT_ID)
     db_instance = DatasourceInstance(connection=myConn, id=DATASOURCE_INSTANCE_ID)
 
     request_list = Report(connection=myConn, id=REQUEST_REPORT_ID)
     df = request_list.to_dataframe()
-    if df.empty:
-        print("No requests found in the request report. No package will be created.")
+    def matches_request_id(value):
+        value = str(value).strip()
+        return bool(re.fullmatch(r"[0-9]+(?:\.0+)?", value)) and int(value.split(".")[0]) == request_id
+
+    matches = df if df.empty else df[df["Request@ID"].map(matches_request_id)]
+    if len(matches) != 1:
         if hasattr(myConn, "close"):
             myConn.close()
-        return 0
+        raise ValueError(
+            f"Expected exactly one request with ID {request_id} in the request report; "
+            f"found {len(matches)}. No package will be created."
+        )
+    df = matches
 
     project_name = str(df['Project@Name'].iloc[0]).strip()
     project_id = str(df['Project@ID'].iloc[0]).strip() if 'Project@ID' in df.columns else ""
@@ -563,7 +576,6 @@ def main() -> int:
     )
     migration_content_path = str(df['Migration Obj@Content Path'].iloc[0])
     shortcut_path = _normalize_mstr_folder_path(project_name, migration_content_path)
-    request_id = df['Request@ID'].iloc[0]
     target_project_name = str(df['Target Project@NAME'].iloc[0]).strip()
     print(
         "Retrieved migration parameters:\n"
@@ -678,20 +690,20 @@ def main() -> int:
     _delete_existing_migration_if_present(source_project_conn, migration_guid, force=True)
 
     timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
-    package_name = f"Req_{df['Request@ID'].iloc[0]}_{df['Migration Obj@Name'].iloc[0]}_{timestamp}"
+    package_name = f"Req_{request_id}_{df['Migration Obj@Name'].iloc[0]}_{timestamp}"
     Migration.create_object_migration(source_project_conn, toc_view=myPackageConfig, name=package_name, project_name=project_name)
 
     print("SQL: clearing existing migration objects")
-    db_instance.execute_query(query=f"delete from arms.t_mig_dim_objects where migration_key_id=(select migration_key_id from arms.t_mig_dim_request where request_id={df['Request@ID'].iloc[0]});", project_id=PROJECT_ID)
+    db_instance.execute_query(query=f"delete from arms.t_mig_dim_objects where migration_key_id=(select migration_key_id from arms.t_mig_dim_request where request_id={request_id});", project_id=PROJECT_ID)
     sql_queries_insert_objects = _build_object_insert_queries(objects4Migration_properties, request_id)
     print("SQL: inserting migration objects")
     db_instance.execute_query(query="\n".join(sql_queries_insert_objects), project_id=PROJECT_ID)
 
     current_migration = Migration(source_project_conn, name=package_name)
     migration_id = current_migration.id
-    sql_query_insert_comment = f"INSERT INTO arms.t_mig_comments(comment_id,request_id,comment_text,comment_time,comment_author,human_flag) VALUES ((select max (comment_id) + 1 from arms.t_mig_comments),{df['Request@ID'].iloc[0]},'Package Created with mstrio',current_timestamp,'system',0);"
-    sql_query_upd_req_table = f"update arms.t_mig_dim_request set status_id=2 where request_id={df['Request@ID'].iloc[0]};"
-    sql_query_insert_migration = f"Update arms.t_mig_lu_migration_obj set migration_obj_id='{migration_id}',migration_obj_cre_time=current_timestamp WHERE migration_key_id=(select migration_key_id from arms.t_mig_dim_request where request_id={df['Request@ID'].iloc[0]});"
+    sql_query_insert_comment = f"INSERT INTO arms.t_mig_comments(comment_id,request_id,comment_text,comment_time,comment_author,human_flag) VALUES ((select max (comment_id) + 1 from arms.t_mig_comments),{request_id},'Package Created with mstrio',current_timestamp,'system',0);"
+    sql_query_upd_req_table = f"update arms.t_mig_dim_request set status_id=2 where request_id={request_id};"
+    sql_query_insert_migration = f"Update arms.t_mig_lu_migration_obj set migration_obj_id='{migration_id}',migration_obj_cre_time=current_timestamp WHERE migration_key_id=(select migration_key_id from arms.t_mig_dim_request where request_id={request_id});"
     print("SQL: recording package creation comment")
     db_instance.execute_query(query=sql_query_insert_comment, project_id=PROJECT_ID)
     print("SQL: updating migration package ID")
@@ -766,9 +778,9 @@ def main() -> int:
             print("SQL: updating migration package ID after retry")
             db_instance.execute_query(query=sql_query_insert_migration, project_id=PROJECT_ID)
 
-    print("Create package proces completed for Request ID: ", df['Request@ID'].iloc[0])
+    print("Create package proces completed for Request ID: ", request_id)
     return 0
 
 
 if __name__ == "__main__":
-    main()
+    main($request_id)

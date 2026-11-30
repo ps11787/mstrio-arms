@@ -1,11 +1,16 @@
 # Documentation for create_package.py
 
-## Run the validation-enabled standalone copy
+## Run the validation-enabled Workstation copy
 
-Run [create_package_workstation.py](../create_package_workstation.py) directly
-with Python. Configure `BASE_URL`, `LOGIN`, and `PASSWORD` near the top of the
-script; these values are used for ARMS, source-project, and (when validation is
-enabled) target-project connections.
+Import [create_package_workstation.py](../create_package_workstation.py) into
+Workstation and create a `request_id` script variable containing the integer ID
+of the request to process. The script selects exactly that ID from the request
+report and stops if it is missing or appears more than once. The report must
+include the requested ID in its results. The native `$request_id` placeholder
+is substituted by Workstation, so this file cannot be run directly with Python.
+Configure `BASE_URL`, `LOGIN`, and `PASSWORD` near the top of the script; these
+values are used for ARMS, source-project, and (when validation is enabled)
+target-project connections.
 
 This copy retains the validation and missing-object retry flow from
 [create_package.py](../create_package.py). Set `ENABLE_VALIDATION = True` near

@@ -1,9 +1,30 @@
+from pathlib import Path
+from types import ModuleType
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
-import create_package_workstation as script
 from mstrio.object_management.migration.package import ValidationStatus
+
+
+source = (Path(__file__).resolve().parents[1] / "create_package_workstation.py").read_text()
+assert source.count("$request_id") == 1
+script = ModuleType("create_package_workstation")
+exec(compile(source.replace("$request_id", "12"), "create_package_workstation.py", "exec"), script.__dict__)
+
+
+def test_workstation_placeholder_passes_request_id_to_main():
+    captured = []
+    workstation_source = source.replace("$request_id", "12").replace(
+        'if __name__ == "__main__":',
+        'if __name__ == "__main__":\n    main = capture',
+    )
+    exec(compile(workstation_source, "create_package_workstation.py", "exec"), {
+        "__name__": "__main__",
+        "capture": captured.append,
+    })
+    assert captured == [12]
 
 
 def test_configured_credentials_are_used_for_package_and_target_validation(monkeypatch):
@@ -11,12 +32,20 @@ def test_configured_credentials_are_used_for_package_and_target_validation(monke
     queries = []
     validation_calls = []
     frame = pd.DataFrame([{
+        "Project@Name": "Wrong Source",
+        "Project@ID": "C" * 32,
+        "Migration Obj@Content Path": "Wrong Path",
+        "Migration Obj@Name": "Wrong Package",
+        "Migration Obj@GUID": "",
+        "Request@ID": 11,
+        "Target Project@NAME": "Wrong Target",
+    }, {
         "Project@Name": "Source",
         "Project@ID": "A" * 32,
         "Migration Obj@Content Path": "Public Objects",
         "Migration Obj@Name": "Test Package",
         "Migration Obj@GUID": "",
-        "Request@ID": 12,
+        "Request@ID": 12.0,
         "Target Project@NAME": "Target",
     }])
 
@@ -85,7 +114,7 @@ def test_configured_credentials_are_used_for_package_and_target_validation(monke
     monkeypatch.setattr(script, "_delete_existing_migration_if_present", lambda *args, **kwargs: None)
     monkeypatch.setattr(script, "Migration", FakeMigration)
 
-    assert script.main() == 0
+    assert script.main("12") == 0
 
     assert len(connections) == 3
     assert all(call[0] == (script.BASE_URL, script.LOGIN, script.PASSWORD) for call in connections)
@@ -97,3 +126,26 @@ def test_configured_credentials_are_used_for_package_and_target_validation(monke
         "target_project_name": "Target",
     }]
     assert any("Package Created with mstrio" in query for query in queries)
+    assert all("request_id=11" not in query for query in queries)
+    assert any("request_id=12" in query for query in queries)
+
+
+@pytest.mark.parametrize("ids", [[], [11], [12, 12]])
+def test_missing_or_duplicate_request_stops_before_processing(monkeypatch, ids):
+    closed = []
+    connection = SimpleNamespace(close=lambda: closed.append(True))
+    monkeypatch.setattr(script, "Connection", lambda *args, **kwargs: connection)
+    monkeypatch.setattr(script, "DatasourceInstance", lambda **kwargs: object())
+    frame = pd.DataFrame({"Request@ID": ids})
+    monkeypatch.setattr(script, "Report", lambda **kwargs: SimpleNamespace(to_dataframe=lambda: frame))
+
+    with pytest.raises(ValueError, match="Expected exactly one request with ID 12"):
+        script.main(12)
+    assert closed == [True]
+
+
+@pytest.mark.parametrize("value", ["", "12; DROP TABLE x", "12.5", None, True])
+def test_invalid_request_id_stops_before_connecting(monkeypatch, value):
+    monkeypatch.setattr(script, "Connection", lambda *args, **kwargs: pytest.fail("Unexpected connection"))
+    with pytest.raises(ValueError, match="must be an integer request ID"):
+        script.main(value)
