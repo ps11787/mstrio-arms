@@ -27,7 +27,8 @@ def test_workstation_placeholder_passes_request_id_to_main():
     assert captured == [12]
 
 
-def test_configured_credentials_are_used_for_package_and_target_validation(monkeypatch):
+@pytest.mark.parametrize("validation_enabled", [False, True])
+def test_configured_credentials_are_used_for_package_and_target_validation(monkeypatch, validation_enabled):
     connections = []
     queries = []
     validation_calls = []
@@ -48,6 +49,8 @@ def test_configured_credentials_are_used_for_package_and_target_validation(monke
         "Request@ID": 12.0,
         "Target Project@NAME": "Target",
     }])
+    if not validation_enabled:
+        frame = frame.drop(columns=["Target Project@NAME"])
 
     def connect(*args, **kwargs):
         connection = object()
@@ -85,7 +88,7 @@ def test_configured_credentials_are_used_for_package_and_target_validation(monke
         def trigger_validation(self, **kwargs):
             validation_calls.append(kwargs)
 
-    monkeypatch.setattr(script, "ENABLE_VALIDATION", True)
+    monkeypatch.setattr(script, "ENABLE_VALIDATION", validation_enabled)
     monkeypatch.setattr(script, "Connection", connect)
     monkeypatch.setattr(script, "DatasourceInstance", FakeDatasource)
     monkeypatch.setattr(
@@ -116,18 +119,46 @@ def test_configured_credentials_are_used_for_package_and_target_validation(monke
 
     assert script.main("12") == 0
 
-    assert len(connections) == 3
+    assert len(connections) == (3 if validation_enabled else 2)
     assert all(call[0] == (script.BASE_URL, script.LOGIN, script.PASSWORD) for call in connections)
     assert connections[0][1]["project_id"] == script.PROJECT_ID
     assert connections[1][1]["project_id"] == "A" * 32
-    assert connections[2][1]["project_name"] == "Target"
-    assert validation_calls == [{
-        "target_env": connections[2][2],
-        "target_project_name": "Target",
-    }]
+    if validation_enabled:
+        assert connections[2][1]["project_name"] == "Target"
+        assert validation_calls == [{
+            "target_env": connections[2][2],
+            "target_project_name": "Target",
+        }]
+    else:
+        assert validation_calls == []
     assert any("Package Created with mstrio" in query for query in queries)
     assert all("request_id=11" not in query for query in queries)
     assert any("request_id=12" in query for query in queries)
+
+
+@pytest.mark.parametrize("target_fields", [
+    {},
+    {"Target Project@NAME": ""},
+    {"Target Project@NAME": "   "},
+    {"Target Project@NAME": None},
+    {"Target Project@NAME": float("nan")},
+    {"Target Project@NAME": pd.NA},
+])
+def test_validation_requires_target_before_package_processing(monkeypatch, target_fields):
+    connections = []
+    queries = []
+    monkeypatch.setattr(script, "ENABLE_VALIDATION", True)
+    monkeypatch.setattr(script, "Connection", lambda *args, **kwargs: connections.append(kwargs))
+    monkeypatch.setattr(script, "DatasourceInstance", lambda **kwargs: SimpleNamespace(
+        execute_query=lambda **kwargs: queries.append(kwargs),
+    ))
+    frame = pd.DataFrame([{"Request@ID": 12, **target_fields}])
+    monkeypatch.setattr(script, "Report", lambda **kwargs: SimpleNamespace(to_dataframe=lambda: frame))
+
+    with pytest.raises(ValueError, match="Validation requires.*Target Project@NAME"):
+        script.main(12)
+    assert len(connections) == 1
+    assert queries == []
 
 
 @pytest.mark.parametrize("ids", [[], [11], [12, 12]])

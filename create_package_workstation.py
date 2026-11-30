@@ -562,6 +562,18 @@ def main(request_id) -> int:
         )
     df = matches
 
+    target_project_name = ""
+    if ENABLE_VALIDATION:
+        if "Target Project@NAME" not in df.columns:
+            raise ValueError(
+                "Validation requires the request report to include Target Project@NAME."
+            )
+        target_project_name = str(df["Target Project@NAME"].iloc[0]).strip()
+        if target_project_name.lower() in ("", "none", "nan", "<na>"):
+            raise ValueError(
+                f"Validation requires a non-empty Target Project@NAME for request {request_id}."
+            )
+
     project_name = str(df['Project@Name'].iloc[0]).strip()
     project_id = str(df['Project@ID'].iloc[0]).strip() if 'Project@ID' in df.columns else ""
     if re.fullmatch(r"[0-9A-Fa-f]{32}", project_id):
@@ -577,12 +589,11 @@ def main(request_id) -> int:
     )
     migration_content_path = str(df['Migration Obj@Content Path'].iloc[0])
     shortcut_path = _normalize_mstr_folder_path(project_name, migration_content_path)
-    target_project_name = str(df['Target Project@NAME'].iloc[0]).strip()
     print(
         "Retrieved migration parameters:\n"
         f"  Request ID: {request_id}\n"
         f"  Source project: {project_name}\n"
-        f"  Target project: {target_project_name}\n"
+        f"  Target project: {target_project_name if ENABLE_VALIDATION else 'not required (validation disabled)'}\n"
         f"  Shortcut path: {shortcut_path}"
     )
     shortcuts4Migration = Folder(source_project_conn, id=_resolve_folder_id(source_project_conn, shortcut_path, project_name)).get_contents()

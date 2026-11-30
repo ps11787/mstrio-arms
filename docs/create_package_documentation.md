@@ -16,6 +16,10 @@ This copy retains the validation and missing-object retry flow from
 [create_package.py](../create_package.py). Set `ENABLE_VALIDATION = True` near
 the top of the script to turn on target validation; otherwise the package is
 created without target validation.
+`Target Project@NAME` is not required when validation is disabled. When validation
+is enabled, the request report must include that column with a non-empty target
+project name for the selected request; otherwise the script stops before creating
+or replacing a package.
 
 ## Creation-only workflow in create_package_validation_loop.py
 
