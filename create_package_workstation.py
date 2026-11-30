@@ -1,14 +1,16 @@
 """Create a migration package with optional validation.
 
 Activities:
-1. Retrieve the requested migration details from the ARMS request report.
+1. Resolve the requested migration details for the Workstation $request_id parameter.
 2. Resolve source-project shortcuts and collect their eligible dependencies.
 3. Create a migration package, replacing any existing package for the request.
 4. Record the package objects, ID, creation comment, and request status in ARMS.
 5. Optionally validate against the target project, add missing objects, and retry.
+6. Skip Target Project@NAME processing when package validation is disabled.
 
 Author: Piotr Sokulski psokulski@strategy.com
 File created: 2026-11-09
+Last modified: 2026-11-30
 """
 
 from mstrio.object_management.object import Object
